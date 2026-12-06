@@ -30,19 +30,21 @@ import {
   toLocalInput,
 } from "./lib/presence";
 import { countMatches } from "./lib/search";
+import { buildTransmission, DISCORD_LIMIT, missingFields, remember } from "./lib/transmission";
 import { computeDiff } from "./lib/textdiff";
 
-type View = "advert" | "docs" | "grille" | "presence" | "settings";
+type View = "advert" | "docs" | "comms" | "grille" | "presence" | "settings";
 
 const VIEWS: Record<CharacterId, View[]> = {
-  gree: ["advert", "docs", "settings"],
-  alpha: ["advert", "docs", "grille", "presence", "settings"],
-  arkar: ["advert", "docs", "settings"],
+  gree: ["advert", "docs", "comms", "settings"],
+  alpha: ["advert", "docs", "comms", "grille", "presence", "settings"],
+  arkar: ["advert", "docs", "comms", "settings"],
 };
 
 const VIEW_LABELS: Record<View, string> = {
   advert: "Advert",
   docs: "Documents",
+  comms: "Transmission",
   grille: "Grille",
   presence: "Présence",
   settings: "",
@@ -85,6 +87,11 @@ const S = {
     extra: "",
     output: "",
   },
+  comms: {
+    gree: { destinataire: "", copie: "", message: "" },
+    alpha: { destinataire: "", copie: "", message: "" },
+    arkar: { destinataire: "", copie: "", message: "" },
+  } as Record<CharacterId, { destinataire: string; copie: string; message: string }>,
   update: null as Update | null,
   updating: false,
   toast: "",
@@ -355,6 +362,8 @@ function viewContent(): TemplateResult {
       return advertView();
     case "docs":
       return docsView();
+    case "comms":
+      return commsView();
     case "grille":
       return grilleView();
     case "presence":
@@ -567,6 +576,93 @@ function docReader(doc: Doc): TemplateResult {
           </div>
           <article class="md" @click=${onBodyClick}>${unsafeHTML(rendered.html)}</article>
         `}
+  `;
+}
+
+// --- Transmission -----------------------------------------------------------
+
+function commsView(): TemplateResult {
+  const c = character();
+  const profile = S.settings.comms[c.id];
+  const draft = S.comms[c.id];
+  const input = {
+    provenance: profile.provenance,
+    destinataire: draft.destinataire,
+    copie: draft.copie,
+    message: draft.message,
+    signature: profile.signature,
+  };
+  const missing = missingFields(input);
+  const text = buildTransmission(input);
+  const tooLong = text.length > DISCORD_LIMIT;
+  const field = (
+    label: string,
+    value: string,
+    set: (v: string) => void,
+    opts: { placeholder?: string; persist?: boolean; suggest?: boolean } = {},
+  ) => html`<label class="field">
+    <span>${label}</span>
+    <input
+      .value=${live(value)}
+      placeholder=${opts.placeholder ?? ""}
+      list=${opts.suggest ? "comms-history" : nothing}
+      @input=${(e: Event) => {
+        set((e.target as HTMLInputElement).value);
+        if (opts.persist) saveSettings();
+        rerender();
+      }}
+    />
+  </label>`;
+  const send = () => {
+    if (missing.length) return;
+    S.settings.commsHistory = remember(S.settings.commsHistory, [
+      profile.provenance,
+      draft.destinataire,
+      ...draft.copie.split(/[,;]/),
+    ]);
+    saveSettings();
+    copy(text, "Transmission copiée");
+  };
+  return html`
+    <datalist id="comms-history">${S.settings.commsHistory.map((h) => html`<option value=${h}></option>`)}</datalist>
+    <section class="card">
+      ${field("Provenance", profile.provenance, (v) => (profile.provenance = v), { persist: true, suggest: true, placeholder: "Ex. : ARC Alpha" })}
+      ${field("Destinataire", draft.destinataire, (v) => (draft.destinataire = v), { suggest: true })}
+      ${field("Copie", draft.copie, (v) => (draft.copie = v), { suggest: true, placeholder: "Vide = N/A" })}
+      <label class="field">
+        <span>Message</span>
+        <textarea
+          rows="6"
+          .value=${live(draft.message)}
+          @input=${(e: Event) => {
+            draft.message = (e.target as HTMLTextAreaElement).value;
+            rerender();
+          }}
+        ></textarea>
+      </label>
+      ${field("Signature (grade + matricule)", profile.signature, (v) => (profile.signature = v), { persist: true })}
+      <div class="row">
+        <button
+          class="btn small ghost"
+          @click=${() => {
+            S.comms[c.id] = { destinataire: "", copie: "", message: "" };
+            rerender();
+          }}
+        >
+          Nouveau message
+        </button>
+        <span class="muted small">${text.length} / ${DISCORD_LIMIT} caractères</span>
+      </div>
+    </section>
+    ${missing.length
+      ? html`<p class="muted center small">À remplir : ${missing.join(", ")}</p>`
+      : html`<button class="command" @click=${send}>
+          <pre>${text}</pre>
+          <span class="command-hint">${icons.copy()} Cliquer pour copier</span>
+        </button>`}
+    ${tooLong
+      ? html`<p class="error small">Le message dépasse la limite de ${DISCORD_LIMIT} caractères de Discord : il sera refusé sans Nitro.</p>`
+      : nothing}
   `;
 }
 

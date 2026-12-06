@@ -36,6 +36,15 @@ export interface Settings {
   alphaMatricule: string;
   alphaMembers: string[];
   lastCharacter: CharacterId;
+  /** Provenance et signature des transmissions, par personnage. */
+  comms: Record<CharacterId, CommsProfile>;
+  /** Provenances / destinataires déjà utilisés (suggestions). */
+  commsHistory: string[];
+}
+
+export interface CommsProfile {
+  provenance: string;
+  signature: string;
 }
 
 export function defaultSettings(): Settings {
@@ -50,6 +59,12 @@ export function defaultSettings(): Settings {
     alphaMatricule: "A-34",
     alphaMembers: [],
     lastCharacter: "gree",
+    comms: {
+      gree: { provenance: "", signature: "CC-1004 Gree" },
+      alpha: { provenance: "", signature: "A-34" },
+      arkar: { provenance: "", signature: "Général Ar'kar" },
+    },
+    commsHistory: [],
   };
 }
 
@@ -69,6 +84,16 @@ export function mergeSettings(raw: unknown): Settings {
   if (typeof r.alphaMatricule === "string" && r.alphaMatricule.trim()) base.alphaMatricule = r.alphaMatricule.trim();
   base.alphaMembers = stringList(r.alphaMembers) ?? base.alphaMembers;
   if (CHARACTERS.some((c) => c.id === r.lastCharacter)) base.lastCharacter = r.lastCharacter as CharacterId;
+  base.commsHistory = (stringList(r.commsHistory) ?? []).slice(0, 20);
+  if (r.comms && typeof r.comms === "object") {
+    const comms = r.comms as Record<string, unknown>;
+    for (const c of CHARACTERS) {
+      const p = comms[c.id] as Record<string, unknown> | undefined;
+      if (!p || typeof p !== "object") continue;
+      if (typeof p.provenance === "string") base.comms[c.id].provenance = p.provenance.trim();
+      if (typeof p.signature === "string" && p.signature.trim()) base.comms[c.id].signature = p.signature.trim();
+    }
+  }
   if (r.vehicles && typeof r.vehicles === "object") {
     const v = r.vehicles as Record<string, unknown>;
     for (const c of CHARACTERS) {

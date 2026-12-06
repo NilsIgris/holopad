@@ -5,6 +5,7 @@ import { buildReport, cleanInline, evaluate, parseGrille } from "../src/lib/gril
 import { buildPresence, formatMissionDate, fromLocalInput, roundToQuarter, splitNames, toLocalInput } from "../src/lib/presence";
 import { countMatches, findMatches } from "../src/lib/search";
 import { computeDiff } from "../src/lib/textdiff";
+import { buildTransmission, missingFields, remember } from "../src/lib/transmission";
 
 describe("advert", () => {
   it("reproduit exactement les deux exemples donnés", () => {
@@ -223,5 +224,66 @@ describe("diff", () => {
   it("documents identiques : rien à afficher", () => {
     const d = computeDiff("x\ny", "x\ny");
     expect(d.added + d.removed).toBe(0);
+  });
+});
+
+describe("transmission", () => {
+  const base = {
+    provenance: "ARC Alpha",
+    destinataire: "Commandement",
+    copie: "",
+    message: "Ligne 1  \n\nLigne 2\n\n",
+    signature: "SGT A-34",
+  };
+
+  it("reproduit exactement le modèle", () => {
+    expect(buildTransmission(base)).toBe(
+      [
+        "```",
+        "+ Transmission entrante```",
+        "",
+        "Provenance : ARC Alpha",
+        "Destinataire : Commandement",
+        "Copie : N/A",
+        "",
+        "Ligne 1",
+        "",
+        "Ligne 2",
+        "",
+        "SGT A-34",
+        "",
+        "",
+        "```",
+        "- Fin de transmission```",
+      ].join("\n"),
+    );
+  });
+
+  it("garde la copie quand elle est renseignée", () => {
+    expect(buildTransmission({ ...base, copie: " 41st, Shock " })).toContain("\nCopie : 41st, Shock\n");
+  });
+
+  it("liste les champs obligatoires manquants", () => {
+    expect(missingFields(base)).toEqual([]);
+    expect(missingFields({ ...base, provenance: " ", message: "\n  \n", signature: "" })).toEqual([
+      "provenance",
+      "message",
+      "signature",
+    ]);
+  });
+
+  it("mémorise les suggestions sans doublon", () => {
+    expect(remember(["Commandement", "41st"], ["41st ", "Shock", " ", "commandement"], 3)).toEqual([
+      "41st",
+      "Shock",
+      "commandement",
+    ]);
+  });
+
+  it("charge les profils de transmission enregistrés", () => {
+    const s = mergeSettings({ comms: { alpha: { provenance: "ARC Alpha", signature: "" } }, commsHistory: ["a", "a", "b"] });
+    expect(s.comms.alpha).toEqual({ provenance: "ARC Alpha", signature: "A-34" });
+    expect(s.comms.gree.signature).toBe("CC-1004 Gree");
+    expect(s.commsHistory).toEqual(["a", "b"]);
   });
 });
